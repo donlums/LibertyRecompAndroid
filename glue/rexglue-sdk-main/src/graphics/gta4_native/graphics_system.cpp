@@ -344,6 +344,8 @@ REXCVAR_DEFINE_BOOL(gta4_native_force_vertex_location_compaction, false,
                     "GTA IV/Graphics/Native Renderer",
                     "Diagnostics: compact the vertex shader input locations even when the device "
                     "can address them where they are");
+REXCVAR_DEFINE_BOOL(gta4_android_stable30, false, "GTA IV/Performance",
+                    "Prioritize sustained 30 Hz, preserve configured reflection floors, and recover quality slowly");
 REXCVAR_DEFINE_UINT32(gta4_fps_guard, 3, "GTA IV/Performance",
                       "30 FPS guard: highest content reduction step it may take when frames miss "
                       "the 30 Hz budget (0 = off; 1-3 = environment reflection every other "
@@ -6397,7 +6399,9 @@ void Gta4NativeGraphicsSystem::RenderWorkerMain() {
       static uint64_t last_report = 0;
       const uint64_t now = rex::chrono::Clock::QueryHostTickCount();
       const uint64_t frequency = rex::chrono::Clock::QueryHostTickFrequency();
-      if (now - last_report > 3 * frequency) {
+      if ((!REXCVAR_GET(gta4_android_stable30) ||
+           rex::cvar::GetFlagByName("gta4_profile_native_detailed_cpu") == "true") &&
+          now - last_report > 3 * frequency) {
         last_report = now;
         std::map<std::string, uint32_t> groups;
         uint32_t total = 0;
@@ -7408,7 +7412,10 @@ void Gta4NativeGraphicsSystem::UpdateDynamicDrawDistance() {
   }
   double factor = dynamic_draw_distance_factor_;
   ++dynamic_draw_distance_window_frames_;
-  dynamic_draw_distance_window_ms_ += std::min(interval_ms, 100.0);
+  // Count real elapsed time below the existing loading/pause threshold.
+  // Clipping the long frames to 100 ms made a stalled frame look faster.
+  dynamic_draw_distance_window_ms_ += REXCVAR_GET(gta4_android_stable30) ? interval_ms : std::min(interval_ms, 100.0);
+  const bool stable30 = REXCVAR_GET(gta4_android_stable30);
   if (dynamic_draw_distance_window_ms_ >= 1000.0) {
     auto& fps = dynamic_draw_distance_window_fps_;
     fps[2] = fps[1];
@@ -7417,7 +7424,20 @@ void Gta4NativeGraphicsSystem::UpdateDynamicDrawDistance() {
     dynamic_draw_distance_window_frames_ = 0;
     dynamic_draw_distance_window_ms_ = 0.0;
     ++dynamic_draw_distance_windows_since_drop_;
-    if (fps[0] < 27.0 && fps[1] < 27.0) {
+    if (stable30) {
+      // One genuinely slow second or two moderately slow seconds calls for
+      // headroom. Restore only after sustained near-target frame cadence.
+      const bool severe = fps[0] < 24.0;
+      const bool sustained = fps[0] < 28.5 && fps[1] < 28.5;
+      if ((severe || sustained) && dynamic_draw_distance_windows_since_drop_ >= (severe ? 1u : 2u)) {
+        factor -= severe ? 0.12 : 0.07;
+        dynamic_draw_distance_windows_since_drop_ = 0;
+      } else if (dynamic_draw_distance_windows_since_drop_ >= 20 &&
+                 fps[0] >= 29.5 && fps[1] >= 29.5 && fps[2] >= 29.5) {
+        factor += 0.01;
+        dynamic_draw_distance_windows_since_drop_ = 0;
+      }
+    } else if (fps[0] < 27.0 && fps[1] < 27.0) {
       if (dynamic_draw_distance_windows_since_drop_ >= 2) {
         factor -= 0.05;
         dynamic_draw_distance_windows_since_drop_ = 0;
@@ -7436,7 +7456,33 @@ void Gta4NativeGraphicsSystem::UpdateDynamicDrawDistance() {
   dynamic_draw_distance_factor_ = factor;
 }
 
+// A configured zero is explicit Off, not a request to render every frame.
+namespace {
+constexpr uint32_t Stable30Interval(uint32_t base, uint32_t floor) {
+  return base == 0 ? 0 : std::min(4u, std::max(base, floor));
+}
+static_assert(Stable30Interval(0,4)==0);
+static_assert(Stable30Interval(3,1)==3);
+static_assert(Stable30Interval(2,4)==4);
+}
 void Gta4NativeGraphicsSystem::ApplyFpsGuardLevel(uint32_t level) {
+  if (REXCVAR_GET(gta4_android_stable30)) {
+    if (!stable30_baseline_captured_) {
+      stable30_water_base_ = REXCVAR_GET(gta4_native_water_reflection_interval);
+      stable30_environment_base_ = REXCVAR_GET(gta4_native_environment_reflection_interval);
+      stable30_shadow_base_ = REXCVAR_GET(gta4_native_shadow_interval);
+      stable30_baseline_captured_ = true;
+    }
+    const uint32_t water = Stable30Interval(stable30_water_base_, level >= 3 ? 4u : 1u);
+    const uint32_t environment = Stable30Interval(stable30_environment_base_, level >= 1 ? 4u : 1u);
+    const uint32_t shadow = Stable30Interval(stable30_shadow_base_, level >= 3 ? 4u : level >= 2 ? 3u : 1u);
+    rex::cvar::SetFlagByName("gta4_native_water_reflection_interval", std::to_string(water));
+    rex::cvar::SetFlagByName("gta4_native_environment_reflection_interval", std::to_string(environment));
+    rex::cvar::SetFlagByName("gta4_native_shadow_interval", std::to_string(shadow));
+    fps_guard_applied_level_ = level;
+    REXLOG_WARN("stable30: guard={} water={} environment={} shadow={}", level, water, environment, shadow);
+    return;
+  }
   struct Step {
     const char* water;
     const char* environment;
@@ -7465,17 +7511,18 @@ void Gta4NativeGraphicsSystem::UpdateFpsGuard(double interval_ms, uint64_t now, 
   // Steps down after 3 s over budget (at most every 5 s) once the draw
   // distance alone has not been enough, and back up only after 30 s with
   // headroom, so the picture does not visibly oscillate.
-  const uint32_t maximum = REXCVAR_GET(gta4_fps_guard);
+  const uint32_t maximum = std::min(3u, REXCVAR_GET(gta4_fps_guard));
+  const bool stable30 = REXCVAR_GET(gta4_android_stable30);
   const auto seconds_since = [&](uint64_t tick) {
     return tick ? double(now - tick) / double(frequency) : 0.0;
   };
   // Recovery counts ~29 fps as on budget: a GPU-bound scene that settles just
   // under 30 (one 50 ms frame every few seconds) otherwise never recovers
   // and keeps shadows short indefinitely.
-  if (interval_ms > 36.0) {
+  if (interval_ms > (stable30 ? 35.0 : 36.0)) {
     if (!fps_guard_slow_since_tick_) fps_guard_slow_since_tick_ = now;
     fps_guard_fast_since_tick_ = 0;
-  } else if (interval_ms <= 34.5) {
+  } else if (interval_ms <= (stable30 ? 33.9 : 34.5)) {
     if (!fps_guard_fast_since_tick_) fps_guard_fast_since_tick_ = now;
     fps_guard_slow_since_tick_ = 0;
   } else {
@@ -7488,11 +7535,13 @@ void Gta4NativeGraphicsSystem::UpdateFpsGuard(double interval_ms, uint64_t now, 
     return;
   }
   uint32_t level = std::min(fps_guard_level_, maximum);
-  const bool can_change = !fps_guard_changed_tick_ || seconds_since(fps_guard_changed_tick_) >= 5.0;
-  if (can_change && level < maximum && seconds_since(fps_guard_slow_since_tick_) >= 3.0) {
+  const bool can_change = !fps_guard_changed_tick_ ||
+      seconds_since(fps_guard_changed_tick_) >= (stable30 ? 2.0 : 5.0);
+  if (can_change && level < maximum &&
+      seconds_since(fps_guard_slow_since_tick_) >= (stable30 ? 1.0 : 3.0)) {
     ++level;
     fps_guard_slow_since_tick_ = 0;
-  } else if (can_change && level > 0 && seconds_since(fps_guard_fast_since_tick_) >= 30.0) {
+  } else if (can_change && level > 0 && seconds_since(fps_guard_fast_since_tick_) >= (stable30 ? 45.0 : 30.0)) {
     --level;
     fps_guard_fast_since_tick_ = 0;
   }
@@ -17334,15 +17383,21 @@ bool Gta4NativeGraphicsSystem::InitializeNativePipelineCache() {
       native_pipeline_cache_ = VK_NULL_HANDLE;
       return false;
     }
+    initial_data.clear();
     REXLOG_WARN("gta4-native: driver rejected stored pipeline cache; started empty");
   } else if (result != VK_SUCCESS) {
     native_pipeline_cache_ = VK_NULL_HANDLE;
     return false;
   }
-  REXLOG_INFO(
-      "gta4-native: Vulkan pipeline cache {} ({})",
-      initial_data.empty() ? "started empty" : "loaded",
-      native_pipeline_cache_path_.empty() ? "memory only" : native_pipeline_cache_path_.string());
+  if (REXCVAR_GET(gta4_android_stable30)) {
+    REXLOG_WARN("gta4-native: Vulkan pipeline cache {} ({} bytes, {})",
+        initial_data.empty() ? "started empty" : "loaded", initial_data.size(),
+        native_pipeline_cache_path_.empty() ? "memory only" : native_pipeline_cache_path_.string());
+  } else {
+    REXLOG_INFO("gta4-native: Vulkan pipeline cache {} ({})",
+        initial_data.empty() ? "started empty" : "loaded",
+        native_pipeline_cache_path_.empty() ? "memory only" : native_pipeline_cache_path_.string());
+  }
   return true;
 }
 
@@ -17410,6 +17465,8 @@ void Gta4NativeGraphicsSystem::SaveNativePipelineCache() try {
     }
   }
   native_pipeline_cache_saved_generation_ = generation;
+  if (REXCVAR_GET(gta4_android_stable30))
+    REXLOG_WARN("gta4-native: Vulkan pipeline checkpoint saved {} bytes generation={}", data.size(), generation);
 } catch (const std::exception& error) {
   REXLOG_WARN("gta4-native: pipeline checkpoint failed: {}", error.what());
 }

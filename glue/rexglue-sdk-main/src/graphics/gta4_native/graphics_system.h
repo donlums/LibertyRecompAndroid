@@ -2175,6 +2175,10 @@ class Gta4NativeGraphicsSystem final : public system::IGraphicsSystem {
   void ApplyFpsGuardLevel(uint32_t level);
   uint32_t fps_guard_level_ = 0;
   uint32_t fps_guard_applied_level_ = UINT32_MAX;
+  bool stable30_baseline_captured_ = false;
+  uint32_t stable30_water_base_ = 1;
+  uint32_t stable30_environment_base_ = 1;
+  uint32_t stable30_shadow_base_ = 1;
   uint64_t fps_guard_changed_tick_ = 0;
   uint64_t fps_guard_slow_since_tick_ = 0;
   uint64_t fps_guard_fast_since_tick_ = 0;

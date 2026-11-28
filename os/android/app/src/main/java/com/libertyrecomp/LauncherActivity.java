@@ -319,7 +319,7 @@ public class LauncherActivity extends Activity {
         pageAction(episodes,"Install / repair episodes",true,()->{showPage(1);mExpanded=true;refreshInstall();});
 
         LinearLayout graphics=page("GRAPHICS & CONTROLS","Tune for steady gameplay. Settings apply on next launch.");
-        pageAction(graphics,"Pixel smooth — 30 FPS",true,()->applyPreset(true));
+        pageAction(graphics,"Pixel stable 30 FPS — recommended",true,()->applyPreset(true));
         pageAction(graphics,"Compatibility / safe mode",false,()->applyPreset(false));
         pageAction(graphics,"Advanced performance settings",false,()->showPerformanceTestSettings());
         pageAction(graphics,"Touch layout and camera",false,()->showMobileControls());

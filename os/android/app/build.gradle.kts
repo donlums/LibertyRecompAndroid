@@ -26,8 +26,8 @@ android {
         // 28: ASharedMemory (26) for guest memory and AAudio (27) for audio.
         minSdk        = 29
         targetSdk     = 35
-        versionCode   = 27
-        versionName   = "0.5.2"
+        versionCode   = 28
+        versionName   = "0.5.2.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

@@ -420,8 +420,12 @@ public class LibertyActivity extends SDLActivity {
         }
         if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_PIXEL_BALANCED, false)
                 && !getIntent().getBooleanExtra(EXTRA_SAFE_MODE, false)) {
+            setLaunchOption(arguments, "--gta4_android_stable30", "true");
             setLaunchOption(arguments, "--gta4_dynamic_draw_distance", "true");
-            setLaunchOption(arguments, "--gta4_dynamic_draw_distance_min", "0.40");
+            setLaunchOption(arguments, "--gta4_dynamic_draw_distance_min", "0.35");
+            // Begin with headroom in city scenes rather than waiting for a stall.
+            setLaunchOption(arguments, "--gta4_draw_distance_scale",
+                    getIntent().getBooleanExtra(EXTRA_HALF_DRAW_DISTANCE,false) ? "0.50" : "0.85");
             // Spread reflection work across frames, retaining explicit Off choices.
             int water = getIntent().getIntExtra(EXTRA_WATER_REFLECTION_INTERVAL, 1);
             int environment = getIntent().getIntExtra(EXTRA_OTHER_REFLECTION_INTERVAL, 1);
@@ -437,9 +441,10 @@ public class LibertyActivity extends SDLActivity {
             // Normal Android audio path with additional headroom for frame hitches.
             setLaunchOption(arguments, "--audio_low_latency", "false");
             setLaunchOption(arguments, "--audio_maxqframes", "48");
-            setLaunchOption(arguments, "--gta4_native_shadow_interval", "2");
+            setLaunchOption(arguments, "--gta4_native_shadow_interval",
+                    getIntent().getBooleanExtra(EXTRA_SHADOWS_OFF,false) ? "0" : "2");
             setLaunchOption(arguments, "--gta4_native_max_queued_frames", "2");
-            setLaunchOption(arguments, "--gta4_fps_guard", "30");
+            setLaunchOption(arguments, "--gta4_fps_guard", "3");
             setLaunchOption(arguments, "--kernel_android_spin_backoff", "true");
             setLaunchOption(arguments, "--kernel_spinlock_spins", "16");
             setLaunchOption(arguments, "--gta4_android_frame_metrics", "true");
