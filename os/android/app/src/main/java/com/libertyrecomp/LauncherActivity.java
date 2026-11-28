@@ -157,35 +157,13 @@ public class LauncherActivity extends Activity {
         return false;
     }
 
-    /** A small GitHub mark and the author's name, opening the project page. */
-    private View buildGithubFooter() {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
-        row.setPadding(dp(8), dp(4), dp(8), dp(4));
-        ImageView mark = new ImageView(this);
-        mark.setImageResource(R.drawable.ic_github);
-        row.addView(mark, new LinearLayout.LayoutParams(dp(16), dp(16)));
-        TextView name = text("vaduur", 13, R.color.picker_muted);
-        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nameParams.leftMargin = dp(6);
-        row.addView(name, nameParams);
-        row.setFocusable(true);
-        row.setBackground(focusBackground(Color.TRANSPARENT));
-        row.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW,
-                        Uri.parse("https://github.com/vaduur/LibertyRecompAndroid")));
-            } catch (Exception e) {
-                toast("github.com/vaduur/LibertyRecompAndroid");
-            }
-        });
-        LinearLayout wrapper = new LinearLayout(this);
-        wrapper.setGravity(Gravity.CENTER);
-        wrapper.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        return wrapper;
+    /** Non-interactive launcher brand. */
+    private View buildBrandFooter() {
+        TextView brand = text("Pix91", 13, R.color.picker_muted);
+        brand.setTypeface(Typeface.DEFAULT_BOLD);
+        brand.setGravity(Gravity.CENTER);
+        brand.setPadding(dp(8), dp(4), dp(8), dp(4));
+        return brand;
     }
 
     @Override
@@ -299,6 +277,7 @@ public class LauncherActivity extends Activity {
             item.setOnClickListener(v -> showPage(pageIndex));
         }
         left.addView(text("D-PAD  MOVE     A  SELECT     B  BACK",10,R.color.picker_muted),matchWrap(dp(4)));
+        left.addView(buildBrandFooter(),matchWrap(dp(2)));
         root.addView(left,new LinearLayout.LayoutParams(0,-1,0.72f));
         pageHost = new android.widget.FrameLayout(this);
         GradientDrawable panel=rounded(0xF1101417,dp(12));
@@ -413,7 +392,7 @@ public class LauncherActivity extends Activity {
         LinearLayout about=page("ABOUT","Liberty Recompiled for Android");
         about.addView(text(versionLine(),15,R.color.picker_text),matchWrap(dp(8)));
         about.addView(text("Independent community project. Bring your own game files.",12,R.color.picker_muted),matchWrap(dp(8)));
-        about.addView(buildGithubFooter(),matchWrap(dp(8)));
+        about.addView(buildBrandFooter(),matchWrap(dp(8)));
         showPage(0);
         return root;
     }
