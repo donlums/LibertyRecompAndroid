@@ -291,20 +291,30 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
   // producer from an output-side problem.
   static thread_local uint32_t silent_fills = 0;
   static thread_local uint32_t filled = 0;
+  static thread_local uint32_t consecutive_silence = 0;
+  static thread_local uint32_t longest_gap = 0;
+  static thread_local uint32_t underrun_events = 0;
+  static thread_local size_t min_depth = static_cast<size_t>(-1);
   static thread_local auto next_report = std::chrono::steady_clock::now() + std::chrono::seconds(10);
   while (additional_amount > 0) {
     static thread_local uint32_t sdl_callback_count = 0;
     std::unique_lock<std::mutex> guard(driver->frames_mutex_);
     if (const auto now = std::chrono::steady_clock::now(); now >= next_report) {
       if (silent_fills) {
-        REXAPU_WARN("audio: {} of {} blocks were silence (no guest frame ready), {} queued",
-                    silent_fills, silent_fills + filled, driver->frames_queued_.size());
+        REXAPU_WARN("audio: {} of {} blocks were silence (no guest frame ready), {} queued; events={} longest-gap-blocks={} min-depth={}",
+                    silent_fills, silent_fills + filled, driver->frames_queued_.size(),
+                    underrun_events, longest_gap, min_depth);
       }
-      silent_fills = filled = 0;
+      silent_fills = filled = underrun_events = longest_gap = 0;
+      min_depth = static_cast<size_t>(-1);
       next_report = now + std::chrono::seconds(10);
     }
+    min_depth = std::min(min_depth,driver->frames_queued_.size());
     if (driver->frames_queued_.empty()) {
       ++silent_fills;
+      if (!consecutive_silence) ++underrun_events;
+      ++consecutive_silence;
+      longest_gap = std::max(longest_gap,consecutive_silence);
       if (sdl_callback_count < 10) {
         REXAPU_DEBUG("SDLCallback: no frames queued (silence)");
         sdl_callback_count++;
@@ -327,6 +337,7 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
       }
       additional_amount -= len;
     } else {
+      consecutive_silence = 0;
       ++filled;
       auto buffer = driver->frames_queued_.front();
       driver->frames_queued_.pop();

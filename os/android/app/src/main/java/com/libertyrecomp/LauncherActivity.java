@@ -352,6 +352,13 @@ public class LauncherActivity extends Activity {
         fps.setChecked(getSharedPreferences("mobile_controls",MODE_PRIVATE).getBoolean("fps",true));
         fps.setOnCheckedChangeListener((v,checked)->getSharedPreferences("mobile_controls",MODE_PRIVATE).edit().putBoolean("fps",checked).apply());
         overlay.addView(fps,matchWrap(dp(6)));
+        android.widget.CheckBox tapFire=new android.widget.CheckBox(this);
+        tapFire.setText("Tap empty right-side screen to fire (when armed)");
+        tapFire.setTextColor(0xFFE4E8E5);
+        tapFire.setChecked(getSharedPreferences("mobile_controls",MODE_PRIVATE).getBoolean("tap_fire",false));
+        tapFire.setOnCheckedChangeListener((v,checked)->getSharedPreferences("mobile_controls",MODE_PRIVATE)
+                .edit().putBoolean("tap_fire",checked).apply());
+        overlay.addView(tapFire,matchWrap(dp(6)));
         overlay.addView(text("For individual button placement use the game's native control editor.",12,R.color.picker_muted),matchWrap(dp(8)));
 
         LinearLayout diagnostics=page("DIAGNOSTICS","Export a report or review the most recent launch.");
@@ -1400,6 +1407,7 @@ public class LauncherActivity extends Activity {
                 if (debugLog) intent.putExtra(LibertyActivity.EXTRA_DEBUG_LOG, true);
                 intent.putExtra("guest_cache",perfTestPreferences().getBoolean("guest_cache",false));
                 intent.putExtra("show_fps",getSharedPreferences("mobile_controls",MODE_PRIVATE).getBoolean("fps",true));
+                intent.putExtra("tap_fire",getSharedPreferences("mobile_controls",MODE_PRIVATE).getBoolean("tap_fire",false));
                 intent.putExtra(LibertyActivity.EXTRA_TOUCH_LAYOUT,
                         getSharedPreferences("mobile_controls", MODE_PRIVATE).getString("layout", "context"));
                 android.content.SharedPreferences perf = perfTestPreferences();

@@ -452,6 +452,8 @@ public class LibertyActivity extends SDLActivity {
             setLaunchOption(arguments, "--gta4_profile_native_detailed_gpu", "true");
         }
         if (getIntent() != null) {
+            setLaunchOption(arguments,"--gta4_touch_tap_fire",
+                    Boolean.toString(getIntent().getBooleanExtra("tap_fire",false)));
             setLaunchOption(arguments,"--android_guest_cache_devices",
                     Boolean.toString(getIntent().getBooleanExtra("guest_cache",false)
                     && !getIntent().getBooleanExtra(EXTRA_SAFE_MODE,false)));

@@ -31,6 +31,8 @@
 #include "input/gamepad_touch_overlay.h"
 
 REXCVAR_DECLARE(bool, gta4_touch_trace);
+REXCVAR_DEFINE_BOOL(gta4_touch_tap_fire, false, "GTA IV/Controls",
+                    "Tap empty weapon-side screen space to fire when armed; swipes still look");
 
 namespace gta4::input {
 bool ContextTouchHudLayoutActive() noexcept {
@@ -114,6 +116,7 @@ struct PointerOwner {
   float y = 0.0f;
   double look_dx = 0.0;
   double look_dy = 0.0;
+  float max_travel = 0.0f;
   bool composite_fire = false;
   ContextTouchControl fire_control{};
   bool pinch_member = false;
@@ -857,6 +860,7 @@ void UpdateOwnerPositionLocked(PointerOwner& owner, float x, float y, uint64_t e
     owner.look_dx += double(x) - owner.x;
     owner.look_dy += double(y) - owner.y;
   }
+  owner.max_travel = std::max(owner.max_travel, std::hypot(x-owner.start_x,y-owner.start_y));
   owner.x = x;
   owner.y = y;
   if (owner.editing) {
@@ -999,6 +1003,30 @@ bool OnPointerEvent(const rex::input::AbsolutePointerEvent& event, PPCContext&, 
         g_runtime.activity_gestures[ActivityGestureIndex(owner.control)].Release(event.timestamp_ns);
       ReleaseControlLocked(owner.control, false);
       if (owner.composite_fire) ReleaseControlLocked(owner.fire_control, true);
+      // Opt-in tap-to-fire. Require an armed on-foot player, an empty
+      // camera region, a short stationary tap and no pinch/weapon-wheel.
+      const auto& view = g_runtime.layout.viewport;
+      const bool fire_side = g_runtime.preferences.left_handed
+          ? owner.start_x <= view.safe_x + view.safe_width / 3.0f
+          : owner.start_x >= view.safe_x + view.safe_width * 2.0f / 3.0f;
+      if (REXCVAR_GET(gta4_touch_tap_fire) && fire_side &&
+          owner.control.kind == ContextTouchControlKind::kLookSurface &&
+          !owner.pinch_member && !g_runtime.scoped_zoom && !g_runtime.weapon_wheel_open &&
+          !g_runtime.context.activity.valid && !g_runtime.context.phone_visible &&
+          g_runtime.layout.mode == ContextTouchMode::kOnFoot &&
+          g_runtime.context.weapon_known && g_runtime.context.armed &&
+          !(g_runtime.context.melee_known && g_runtime.context.melee) &&
+          event.timestamp_ns >= owner.down_timestamp_ns &&
+          event.timestamp_ns - owner.down_timestamp_ns <= 180000000 &&
+          owner.max_travel <= std::min(view.safe_width,view.safe_height)*0.018f) {
+        for (size_t i=0;i<g_runtime.layout.control_count;++i) {
+          const auto& fire=g_runtime.layout.controls[i];
+          if (fire.visible && fire.action==TouchAction::kFire && IsNative(fire)) {
+            g_runtime.native_pulses.push_back({event.pointer_id,epoch,fire});
+            break;
+          }
+        }
+      }
       if (IsCamera(owner.control) && !owner.pinch_member) {
         g_runtime.completed_look_x += owner.look_dx;
         g_runtime.completed_look_y += owner.look_dy;

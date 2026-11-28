@@ -42,7 +42,7 @@ final class SaveVault {
         try{
             int entries=0, files=0;long total=0;Set<String> names=new HashSet<>();
             String prefix=stage.getCanonicalPath()+File.separator;
-            boolean hasData=false,hasHeader=false;
+            Set<String> dataPackages=new HashSet<>(), headerPackages=new HashSet<>();
             try(ZipInputStream zip=new ZipInputStream(source)){
                 ZipEntry entry;byte[] buf=new byte[65536];
                 while((entry=zip.getNextEntry())!=null){
@@ -60,11 +60,17 @@ final class SaveVault {
                     mkdir(target.getParentFile());
                     try(OutputStream out=new FileOutputStream(target)){int n;while((n=zip.read(buf))!=-1){total+=n;if(total>LIMIT)throw new IOException("Save archive too large");out.write(buf,0,n);}}
                     files++;
-                    if(relative.matches("(?i)[0-9a-f]{16}/[0-9a-f]{8}/00000001/.+"))hasData=true;
-                    if(relative.matches("(?i)[0-9a-f]{16}/[0-9a-f]{8}/Headers/00000001/.+\\.header"))hasHeader=true;
+                    String[] p=relative.split("/");
+                    if(p.length>=5 && p[0].matches("(?i)[0-9a-f]{16}") && p[1].matches("(?i)[0-9a-f]{8}")) {
+                        String key=p[0]+"/"+p[1]+"/";
+                        if(p[2].equals("00000001"))dataPackages.add(key+p[3]);
+                        if(p.length==5&&p[2].equals("Headers")&&p[3].equals("00000001")&&p[4].endsWith(".header"))
+                            headerPackages.add(key+p[4].substring(0,p[4].length()-7));
+                    }
                 }
             }
-            if(files==0||!hasData||!hasHeader)throw new IOException("Native save payload and matching-format headers required");
+            dataPackages.retainAll(headerPackages);
+            if(files==0||dataPackages.isEmpty())throw new IOException("A matching native save package and header are required");
             swap(base,stage);
         }finally{if(stage.exists())remove(stage);}
     }
