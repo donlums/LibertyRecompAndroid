@@ -709,9 +709,14 @@ size_t FindControlLocked(float x, float y) {
   if (!g_runtime.editing && g_runtime.preferences.floating_stick &&
       x >= v.safe_x && x <= v.safe_x + v.safe_width &&
       y >= v.safe_y + v.safe_height * 0.35f && y <= v.safe_y + v.safe_height) {
-    const float middle = v.safe_x + v.safe_width * 0.5f;
-    const bool movement_side = g_runtime.preferences.left_handed ? x >= middle : x <= middle;
-    for (size_t i = 0; movement_side && i < layout.control_count; ++i) {
+    const bool movement_side = g_runtime.preferences.left_handed
+        ? x >= v.safe_x + v.safe_width * 0.67f
+        : x <= v.safe_x + v.safe_width * 0.33f;
+    const bool movement_owned = std::any_of(g_runtime.pointers.begin(), g_runtime.pointers.end(),
+        [](const auto& item) {
+          return item.second.control.kind == ContextTouchControlKind::kMovementStick;
+        });
+    for (size_t i = 0; movement_side && !movement_owned && i < layout.control_count; ++i) {
       if (layout.controls[i].visible &&
           layout.controls[i].kind == ContextTouchControlKind::kMovementStick) return i;
     }

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <string_view>
 
 namespace gta4::input {
 namespace {
@@ -52,6 +53,50 @@ bool DrawMobileAction(ImDrawList* draw, const ContextTouchControl& control,
       draw->AddLine(pt(0,-0.53f),pt(0,-0.20f),ink,stroke);
       draw->AddLine(pt(0,0.20f),pt(0,0.53f),ink,stroke);
       return true;
+    case A::kRunSprint:
+    case A::kJumpClimb:
+    case A::kCrouch: {
+      const bool crouch = control.action == A::kCrouch;
+      const bool jump = control.action == A::kJumpClimb;
+      // Original vector pictograms, no external artwork required.
+      draw->AddCircleFilled(pt(0.09f,-0.40f),r*0.115f,ink,12);
+      draw->AddLine(pt(0.05f,-0.25f),pt(-0.13f,crouch?0.12f:0.04f),ink,stroke*1.35f);
+      draw->AddLine(pt(0.02f,-0.19f),pt(jump?-0.32f:0.33f,jump?-0.43f:-0.05f),ink,stroke);
+      draw->AddLine(pt(0.02f,-0.19f),pt(-0.30f,-0.08f),ink,stroke);
+      draw->AddLine(pt(-0.13f,0.04f),pt(0.18f,crouch?0.17f:0.26f),ink,stroke*1.15f);
+      draw->AddLine(pt(0.18f,crouch?0.17f:0.26f),pt(0.42f,crouch?0.35f:0.40f),ink,stroke);
+      draw->AddLine(pt(-0.13f,0.04f),pt(-0.40f,jump?0.18f:0.39f),ink,stroke*1.15f);
+      return true;
+    }
+    case A::kPhone:
+      draw->AddRect(pt(-0.28f,-0.49f),pt(0.28f,0.49f),ink,r*0.10f,0,stroke);
+      draw->AddLine(pt(-0.13f,-0.34f),pt(0.13f,-0.34f),ink,stroke);
+      draw->AddCircleFilled(pt(0,0.32f),r*0.05f,ink,8);
+      return true;
+    case A::kContext:
+      if (std::string_view(control.label.data()) == "ALT") return false;
+      draw->AddRect(pt(-0.42f,-0.43f),pt(0.08f,0.43f),ink,r*0.025f,0,stroke);
+      draw->AddLine(pt(-0.10f,0),pt(0.53f,0),ink,stroke);
+      draw->AddLine(pt(0.53f,0),pt(0.30f,-0.23f),ink,stroke);
+      draw->AddLine(pt(0.53f,0),pt(0.30f,0.23f),ink,stroke);
+      return true;
+    case A::kReload:
+      draw->AddCircle(c,r*0.36f,ink,24,stroke);
+      draw->AddTriangleFilled(pt(0.36f,-0.42f),pt(0.51f,-0.06f),pt(0.17f,-0.13f),ink);
+      return true;
+    case A::kCover:
+      draw->AddRectFilled(pt(-0.43f,-0.44f),pt(-0.24f,0.44f),ink);
+      draw->AddCircleFilled(pt(0.12f,-0.25f),r*0.13f,ink,12);
+      draw->AddLine(pt(0.12f,-0.09f),pt(0.12f,0.35f),ink,stroke*1.5f);
+      draw->AddLine(pt(0.12f,0.01f),pt(-0.19f,0.05f),ink,stroke);
+      return true;
+    case A::kRadioNext:
+    case A::kRadioPrevious: {
+      const float d=control.action==A::kRadioNext?1.0f:-1.0f;
+      draw->AddTriangleFilled(pt(-0.38f*d,-0.28f),pt(0.19f*d,0),pt(-0.38f*d,0.28f),ink);
+      draw->AddLine(pt(0.32f*d,-0.29f),pt(0.32f*d,0.29f),ink,stroke);
+      return true;
+    }
     default: return false;
   }
 }
@@ -124,10 +169,23 @@ void DrawContextTouchLayer(ImDrawList* draw, ImFont* font, float font_size,
       }
       continue;
     }
-    draw->AddCircleFilled(center, radius, active ? color(225, 225, 225, 175.0f)
-                                               : color(8, 12, 16, 155.0f), 32);
-    draw->AddCircle(center, radius, color(245, 245, 245, 235.0f), 32,
-                    std::max(1.0f, radius * 0.045f));
+    const bool stick = control.kind == ContextTouchControlKind::kMovementStick ||
+                       control.kind == ContextTouchControlKind::kRightStick;
+    const bool pedal = control.action == TouchAction::kAccelerate || control.action == TouchAction::kBrake;
+    const auto fill = active ? color(225,225,225,165.0f) : color(8,12,16,100.0f);
+    const auto outline = color(245,245,245,active ? 245.0f : 145.0f);
+    if (pedal) {
+      // Draw within the existing circular hit target, so the visual pedal
+      // never advertises a region that cannot be pressed.
+      const ImVec2 lo(center.x-radius*0.68f,center.y-radius*0.68f);
+      const ImVec2 hi(center.x+radius*0.68f,center.y+radius*0.68f);
+      draw->AddRectFilled(lo,hi,fill,radius*0.16f);
+      draw->AddRect(lo,hi,outline,radius*0.16f,0,std::max(1.0f,radius*0.035f));
+    } else {
+      draw->AddCircleFilled(center,radius,fill,24);
+      draw->AddCircle(center,radius,outline,24,std::max(1.0f,radius*0.035f));
+      if (stick) draw->AddCircle(center,radius*0.72f,color(255,255,255,75.0f),24,1.0f);
+    }
     if (control.kind == ContextTouchControlKind::kMovementStick || control.kind == ContextTouchControlKind::kRightStick) {
       const bool right = control.kind == ContextTouchControlKind::kRightStick;
       const float x = std::clamp(right ? (input ? input->right_x : 0.0f) : (input ? input->movement_x : 0.0f), -255.0f, 255.0f) / 255.0f;
@@ -136,8 +194,8 @@ void DrawContextTouchLayer(ImDrawList* draw, ImFont* font, float font_size,
                                   center.y + y * radius * 0.55f),
                             radius * 0.34f, color(255, 255, 255, 155.0f), 24);
       // The thumbstick is already its own icon; keep the grip unobscured.
-      if (control.action == TouchAction::kNativeRightStick) {
-        const char* label = "LOOK";
+      if (control.action == TouchAction::kMove || control.action == TouchAction::kNativeRightStick) {
+        const char* label = control.action == TouchAction::kNativeRightStick ? "LOOK" : control.label.data();
         const float size = std::min(font_size, radius * 0.27f);
         const ImVec2 extent = font->CalcTextSizeA(size, FLT_MAX, 0.0f, label);
         draw->AddText(font, size, ImVec2(center.x - extent.x * 0.5f,

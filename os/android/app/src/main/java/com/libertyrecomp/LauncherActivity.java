@@ -1059,7 +1059,7 @@ public class LauncherActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Touch controls")
                 .setSingleChoiceItems(new String[]{
-                        "Mobile — automatic walking and driving controls",
+                        "Mobile — GTA-style contextual controls",
                         "Classic — Xbox-style buttons"
                 }, "gamepad".equals(selected) ? 1 : 0, (dialog, which) -> {
                     preferences.edit().putString("layout", which == 1 ? "gamepad" : "context").apply();
@@ -1068,9 +1068,9 @@ public class LauncherActivity extends Activity {
                 })
                 .setNeutralButton("Help", (dialog, which) -> new AlertDialog.Builder(this)
                         .setTitle("Mobile controls")
-                        .setMessage("Use the left stick for movement or steering. Drag the open screen to look around. "
-                                + "The right buttons change with your vehicle, weapons and current activity. "
-                                + "Tap the radar to pause. The in-game controls editor is available through the native game's settings.")
+                        .setMessage("Move or steer using the left third of the screen. Swipe the open centre/right area or hold the right LOOK stick to rotate the camera. "
+                                + "Gas and brake sit together, with driving actions above them. Buttons change with your weapon, vehicle and activity. "
+                                + "Tap the radar to pause. In the native game's controls settings, customise button positions, size, opacity and camera sensitivity.")
                         .setPositiveButton("OK", null).show())
                 .setNegativeButton("Cancel", null).show();
     }

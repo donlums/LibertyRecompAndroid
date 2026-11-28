@@ -388,11 +388,28 @@ ContextTouchLayout BuildSemanticLayout(ContextTouchMode mode, const ContextTouch
   };
   const auto primary = [&](A action, const char* label, uint16_t buttons, uint8_t trigger,
                            size_t slot, V key = V::kNone) {
-    add(action, label, buttons, trigger, right - padding - radius - float(slot % 2) * step,
-        bottom - padding - radius - float(slot / 2) * step -
-            (activity_sticks ? edge * kStickRadiusRatio * 2.0f + gap : 0.0f),
-        radius, true,
-        K::kNativeButton, key);
+    // Keep the regular grid for special activities, flight and phone controls.
+    const bool road = vehicle && mode != ContextTouchMode::kVehicleHelicopter &&
+        mode != ContextTouchMode::kVehiclePassenger;
+    const bool mobile = !activity_sticks && !options.phone_visible &&
+        (mode == ContextTouchMode::kOnFoot || road);
+    if (mobile) {
+      const float r = std::min(radius * 1.16f, edge * 0.078f);
+      const float pitch = 2.0f * r + gap;
+      // Gas and brake sit beside one another; fire and handbrake above.
+      // On foot the primary actions form an asymmetric thumb cluster.
+      size_t pos = slot;
+      if (road && slot == 1) pos = 2;
+      else if (road && slot == 2) pos = 1;
+      const float x = right - padding - r - float(pos % 2) * pitch;
+      const float y = bottom - padding - r - float(pos / 2) * pitch;
+      add(action, label, buttons, trigger, x, y, r, true, K::kNativeButton, key);
+    } else {
+      add(action, label, buttons, trigger, right - padding - radius - float(slot % 2) * step,
+          bottom - padding - radius - float(slot / 2) * step -
+              (activity_sticks ? edge * kStickRadiusRatio * 2.0f + gap : 0.0f),
+          radius, true, K::kNativeButton, key);
+    }
   };
   const auto hidden = [&](A action, const char* label, uint16_t buttons, uint8_t trigger, V key = V::kNone) {
     for (size_t i = 0; i < layout.control_count; ++i) if (layout.controls[i].action == action) return;
@@ -474,17 +491,17 @@ ContextTouchLayout BuildSemanticLayout(ContextTouchMode mode, const ContextTouch
       // Free swipe-look outside the buttons, on the camera side of the screen.
       if (options.left_handed) {
         camera.minimum_x = viewport.safe_x;
-        camera.maximum_x = cx;
+        camera.maximum_x = viewport.safe_x + viewport.safe_width * 0.67f;
       } else {
-        camera.minimum_x = cx;
+        camera.minimum_x = viewport.safe_x + viewport.safe_width * 0.33f;
       }
       // A visible, independent analogue stick provides continuous camera rotation.
       // Preserve the separate activity stick and avoid covering the phone.
       if (!activity_sticks && (mode == ContextTouchMode::kOnFoot || vehicle) &&
           !options.phone_visible) {
         add(A::kNativeRightStick, "LOOK", 0, 0,
-            right - edge * 0.43f, bottom - edge * 0.20f,
-            stick_radius * 0.88f, true, K::kRightStick);
+            right - edge * 0.49f, bottom - edge * 0.16f,
+            stick_radius * 0.92f, true, K::kRightStick);
       }
     }
   }
@@ -561,7 +578,10 @@ ContextTouchLayout BuildSemanticLayout(ContextTouchMode mode, const ContextTouch
           (mode == ContextTouchMode::kOnFoot || vehicle);
       for (int pass = 0; pass < (edge_cluster ? 2 : 1) && !placed; ++pass)
       for (size_t row = 0; row < rows && !placed; ++row) {
-        y = viewport.safe_y + padding + r + float(row) * distance;
+        // Prefer the middle-right thumb area; top edge is a fallback for
+        // unusually small screens or mission-specific control density.
+        y = viewport.safe_y + padding + r + float(row) * distance +
+            (edge_cluster && pass == 0 ? edge * 0.23f : 0.0f);
         if (y + r > bottom - padding) break;
         for (size_t column = 0; column < columns; ++column) {
           x = editor_control ? viewport.safe_x + padding + r + float(column) * distance
@@ -579,7 +599,7 @@ ContextTouchLayout BuildSemanticLayout(ContextTouchMode mode, const ContextTouch
               y - r < viewport.safe_y + edge * 0.11f) continue;
           // Keep secondary actions near the right edge, not in a row across
           // the whole screen. Editing retains its full toolbar.
-          if (edge_cluster && pass == 0 && x < right - edge * 0.36f) break;
+          if (edge_cluster && pass == 0 && x < right - edge * 0.44f) break;
           if (overlaps_weapon_hud(x, y, r)) continue;
           bool occupied = false;
           for (size_t i = 0; i < layout.control_count; ++i) {
@@ -670,7 +690,8 @@ ContextTouchLayout BuildSemanticLayout(ContextTouchMode mode, const ContextTouch
     compact(A::kRunSprint, "RUN", X_INPUT_GAMEPAD_A, 0, !phone, K::kNativeButton, V::kShift);
     compact(A::kJumpClimb, "JUMP", X_INPUT_GAMEPAD_X, 0, !phone, K::kNativeButton, V::kSpace);
     compact(A::kCover, options.in_cover ? "EXIT COVER" : "COVER", X_INPUT_GAMEPAD_RIGHT_SHOULDER,
-            0, !options.melee && !phone, K::kNativeButton, V::kQ);
+            0, !options.melee && !phone && (options.armed || options.in_cover || options.editing),
+            K::kNativeButton, V::kQ);
     compact(A::kReload, "RELOAD", X_INPUT_GAMEPAD_B, 0,
             options.armed && !options.melee && !phone, K::kNativeButton, V::kR);
     compact(A::kAim, "AIM", 0, 1, !phone, K::kNativeTrigger, V::kRButton);
