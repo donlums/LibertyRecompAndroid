@@ -33,6 +33,8 @@ REXCVAR_DEFINE_STRING(game_data_root, "", "Runtime", "Override game data path");
 REXCVAR_DEFINE_STRING(user_data_root, "", "Runtime", "Override user data path");
 REXCVAR_DEFINE_STRING(update_data_root, "", "Runtime", "Override update data path");
 REXCVAR_DEFINE_STRING(cache_root, "", "Runtime", "Override shader cache path");
+REXCVAR_DEFINE_BOOL(android_guest_cache_devices, false, "Runtime",
+                    "Experimentally mount isolated writable guest cache: and cache1: folders");
 REXCVAR_DEFINE_STRING(metadata_root, "", "Runtime", "Override metadata path");
 REXCVAR_DEFINE_STRING(saved_game_root, "", "Runtime", "Override loose saved-game path")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
@@ -355,9 +357,22 @@ bool Runtime::SetupVfs() {
     REXSYS_DEBUG("  Registered NullDevice for \\Device\\Harddisk0\\{{Partition0,Cache0,Cache1}}");
   }
 
-  // NOTE: Do NOT register a device for cache: paths
-  // Games handle "device not found" gracefully but don't handle actual device
-  // errors (like NAME_COLLISION) well. Let cache: fail cleanly.
+  // Default remains the proven missing-device fallback. Opt-in mounts are
+  // isolated from both game data and the host Vulkan pipeline cache.
+  if (REXCVAR_GET(android_guest_cache_devices) && !cache_root_.empty()) {
+    for (unsigned i = 0; i < 2; ++i) {
+      const auto root = cache_root_ / "guest-cache" / std::to_string(i);
+      const auto mount = std::string("\\Device\\LibertyGuestCache") + std::to_string(i);
+      std::error_code ec;
+      std::filesystem::create_directories(root, ec);
+      if (ec) { REXSYS_WARN("Guest cache directory failed: {}", ec.message()); continue; }
+      auto cache = std::make_unique<rex::filesystem::HostPathDevice>(mount, root, false);
+      if (cache->Initialize() && file_system_->RegisterDevice(std::move(cache))) {
+        file_system_->RegisterSymbolicLink(i ? "cache1:" : "cache:", mount);
+        REXSYS_WARN("Guest cache {} mounted at {}", i, root.string());
+      }
+    }
+  }
 
   return true;
 }

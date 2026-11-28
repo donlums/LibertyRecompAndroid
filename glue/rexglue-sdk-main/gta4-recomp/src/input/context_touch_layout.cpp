@@ -391,10 +391,10 @@ ContextTouchLayout BuildSemanticLayout(ContextTouchMode mode, const ContextTouch
     // Keep the regular grid for special activities, flight and phone controls.
     const bool road = vehicle && mode != ContextTouchMode::kVehicleHelicopter &&
         mode != ContextTouchMode::kVehiclePassenger;
-    const bool mobile = !activity_sticks && !options.phone_visible &&
+    const bool mobile = viewport.safe_width >= edge * 1.55f && !activity_sticks && !options.phone_visible &&
         (mode == ContextTouchMode::kOnFoot || road);
     if (mobile) {
-      const float r = std::min(radius * 1.16f, edge * 0.078f);
+      const float r = std::min(radius * 1.48f, edge * 0.103f);
       const float pitch = 2.0f * r + gap;
       // Gas and brake sit beside one another; fire and handbrake above.
       // On foot the primary actions form an asymmetric thumb cluster.
@@ -418,7 +418,7 @@ ContextTouchLayout BuildSemanticLayout(ContextTouchMode mode, const ContextTouch
   };
 
   {
-    const float stick_radius = edge * kStickRadiusRatio;
+    const float stick_radius = edge * std::min(0.145f, kStickRadiusRatio * 1.22f * std::sqrt(scale));
     auto& move = add(A::kMove, vehicle ? "STEER" : "MOVE", 0, 0,
                      viewport.safe_x + padding + stick_radius, bottom - padding - stick_radius,
                      stick_radius, true, K::kMovementStick);
@@ -497,11 +497,11 @@ ContextTouchLayout BuildSemanticLayout(ContextTouchMode mode, const ContextTouch
       }
       // A visible, independent analogue stick provides continuous camera rotation.
       // Preserve the separate activity stick and avoid covering the phone.
-      if (!activity_sticks && (mode == ContextTouchMode::kOnFoot || vehicle) &&
+      if (viewport.safe_width >= edge * 1.55f && !activity_sticks && (mode == ContextTouchMode::kOnFoot || vehicle) &&
           !options.phone_visible) {
         add(A::kNativeRightStick, "LOOK", 0, 0,
-            right - edge * 0.49f, bottom - edge * 0.16f,
-            stick_radius * 0.92f, true, K::kRightStick);
+            right - edge * 0.61f, bottom - edge * 0.19f,
+            stick_radius * 0.98f, true, K::kRightStick);
       }
     }
   }

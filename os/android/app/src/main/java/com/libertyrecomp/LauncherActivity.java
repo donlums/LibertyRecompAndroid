@@ -109,7 +109,7 @@ public class LauncherActivity extends Activity {
         mDataRoot = external != null ? external : getFilesDir();
         setContentView(buildLayout());
         hideSystemBars();
-        mPlay.requestFocus();
+        navButtons.get(0).requestFocus();
         new Thread(() -> {
             boolean loaded = Installer.load(this);
             mMain.post(() -> {
@@ -129,6 +129,7 @@ public class LauncherActivity extends Activity {
         refreshStatus();
         if (mInstallerReady) refreshInstall();
         refreshCrash();
+        refreshDashboard();
         mMain.removeCallbacks(mStopDebugLog);
         mMain.postDelayed(mStopDebugLog, 10000);
     }
@@ -204,100 +205,168 @@ public class LauncherActivity extends Activity {
     private TextView mStatus;
     private TextView mLastLaunch;
 
+    private final ArrayList<ScrollView> pages = new ArrayList<>();
+    private final ArrayList<Button> navButtons = new ArrayList<>();
+    private android.widget.FrameLayout pageHost;
+    private int currentPage;
+    private TextView savesStatus, episodesStatus, diagnosticsStatus;
+    private static final int REQUEST_SAVE_IMPORT = 41, REQUEST_SAVE_EXPORT = 42;
+    private static final String[] NAV = {"PLAY", "GAME FILES", "SAVE GAMES", "EPISODES / DLC",
+            "GRAPHICS & CONTROLS", "OVERLAY", "DIAGNOSTICS", "DRIVER", "ABOUT"};
+
+    private LinearLayout page(String heading, String description) {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(16), dp(12), dp(16), dp(16));
+        TextView title = text(heading, 22, R.color.picker_text);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        body.addView(title);
+        body.addView(text(description, 12, R.color.picker_muted), matchWrap(dp(6)));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(body);
+        scroll.setVisibility(View.GONE);
+        pageHost.addView(scroll, new android.widget.FrameLayout.LayoutParams(-1,-1));
+        pages.add(scroll);
+        return body;
+    }
+
+    private Button pageAction(LinearLayout page, String label, boolean primary, Runnable action) {
+        Button item = button(label, primary);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(47));
+        p.topMargin = dp(8);
+        page.addView(item,p);
+        item.setOnClickListener(v -> { if (!mBusy) action.run(); else toast("An operation is already running."); });
+        return item;
+    }
+
+    private void showPage(int index) {
+        if (index < 0 || index >= pages.size()) return;
+        currentPage = index;
+        for (int i=0; i<pages.size(); i++) {
+            pages.get(i).setVisibility(i==index ? View.VISIBLE : View.GONE);
+            navButtons.get(i).setBackground(focusBackground(i==index ? 0xFF31453D : 0x00171D20));
+            navButtons.get(i).setTextColor(i==index ? 0xFFD5EAC8 : 0xFFD3D8D6);
+        }
+        refreshDashboard();
+    }
+
+    private void refreshDashboard() {
+        if (savesStatus != null) savesStatus.setText(SaveVault.status(mDataRoot));
+        if (episodesStatus != null) {
+            File dlc = new File(mDataRoot,"LibertyRecomp/dlc");
+            episodesStatus.setText("GTA IV: " + (mInstalled ? "installed" : "check Game Files")
+                    + "\nThe Lost and Damned: " + (new File(dlc,"TLAD").isDirectory() ? "folder present" : "not installed")
+                    + "\nThe Ballad of Gay Tony: " + (new File(dlc,"TBOGT").isDirectory() ? "folder present" : "not installed")
+                    + "\nUse Game Files to install or repair episodes.");
+        }
+        if (diagnosticsStatus != null) {
+            File report = new File(mDataRoot,"last_launch.txt");
+            String value = "No launch recorded yet.";
+            try { if(report.isFile()) value = new String(java.nio.file.Files.readAllBytes(report.toPath()),StandardCharsets.UTF_8); }
+            catch(IOException ignored) {}
+            diagnosticsStatus.setText(value.length()>3500 ? value.substring(0,3500) : value);
+        }
+    }
+
     private View buildLayout() {
-        int pad = dp(20);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.HORIZONTAL);
-        root.setBackgroundColor(color(R.color.picker_bg));
-        root.setPadding(pad, pad, pad, pad);
-
-        // Left: banner, status, Play.
+        root.setPadding(dp(16),dp(12),dp(16),dp(12));
+        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF11171C,0xFF293330}));
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
-        left.setGravity(Gravity.CENTER_HORIZONTAL);
-        ImageView banner = new ImageView(this);
-        banner.setImageResource(R.drawable.launcher_banner);
-        banner.setAdjustViewBounds(true);
-        banner.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        // On wide panels (20:9, 21:9) the column is wider, the banner grows
-        // taller and pushes the rest off screen: keep it to a quarter of the
-        // height; adjustViewBounds keeps the aspect ratio.
-        banner.setMaxHeight(getResources().getDisplayMetrics().heightPixels / 4);
-        left.addView(banner, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView logo = text("IV  LIBERTY RECOMPILED", 23, R.color.picker_text);
+        logo.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));
+        left.addView(logo);
+        left.addView(text("FOR ANDROID  /  " + versionLine(), 11, R.color.picker_muted),matchWrap(dp(4)));
+        ScrollView navScroll = new ScrollView(this);
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.VERTICAL);
+        navScroll.addView(nav);
+        left.addView(navScroll,new LinearLayout.LayoutParams(-1,0,1));
+        for (int i=0;i<NAV.length;i++) {
+            final int pageIndex=i;
+            Button item=button(NAV[i],false);
+            item.setGravity(Gravity.CENTER_VERTICAL|Gravity.LEFT);
+            item.setPadding(dp(12),0,dp(6),0);
+            item.setTextSize(14);
+            item.setMinHeight(0);
+            item.setMinimumHeight(0);
+            nav.addView(item,new LinearLayout.LayoutParams(-1,dp(40)));
+            navButtons.add(item);
+            item.setOnClickListener(v -> showPage(pageIndex));
+        }
+        left.addView(text("D-PAD  MOVE     A  SELECT     B  BACK",10,R.color.picker_muted),matchWrap(dp(4)));
+        root.addView(left,new LinearLayout.LayoutParams(0,-1,0.72f));
+        pageHost = new android.widget.FrameLayout(this);
+        GradientDrawable panel=rounded(0xF1101417,dp(12));
+        panel.setStroke(dp(1),0xFF414C4A);
+        pageHost.setBackground(panel);
+        LinearLayout.LayoutParams panelParams=new LinearLayout.LayoutParams(0,-1,1.28f);
+        panelParams.leftMargin=dp(14);
+        root.addView(pageHost,panelParams);
 
-        TextView version = text(versionLine(), 13, R.color.picker_muted);
-        version.setGravity(Gravity.CENTER);
-        left.addView(version, matchWrap(dp(6)));
-
-        mStatus = text("", 15, R.color.picker_text);
-        mStatus.setGravity(Gravity.CENTER);
-        left.addView(mStatus, matchWrap(dp(14)));
-
-        left.addView(buildCrashCard(), matchWrap(dp(12)));
-
-        mLastLaunch = text("", 13, R.color.picker_error);
-        mLastLaunch.setGravity(Gravity.CENTER);
-        mLastLaunch.setMaxLines(6);
-        mLastLaunch.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        left.addView(mLastLaunch, matchWrap(dp(8)));
-
-        // "Play" in the logo's typeface, drawn into play_label.png (the font
-        // itself is not redistributable, so it does not ship in the APK).
-        mPlay = new android.widget.ImageButton(this);
+        LinearLayout playPage=page("LIBERTY CITY","Continue your story or launch with detailed logging.");
+        mStatus=text("",15,R.color.picker_text); playPage.addView(mStatus,matchWrap(dp(8)));
+        mPlay=new android.widget.ImageButton(this);
         mPlay.setImageResource(R.drawable.play_label);
         mPlay.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        mPlay.setPadding(dp(14), dp(18), dp(14), dp(18));
-        mPlay.setBackground(focusBackground(0xFFE6E6E6));
+        mPlay.setPadding(dp(10),dp(10),dp(10),dp(10));
+        mPlay.setBackground(focusBackground(0xFFD5EAC8));
         mPlay.setContentDescription("Play");
         mPlay.setFocusable(true);
         mPlay.setOnClickListener(v -> play(false));
-        LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(dp(260), dp(72));
-        playParams.topMargin = dp(18);
-        left.addView(mPlay, playParams);
+        playPage.addView(mPlay,new LinearLayout.LayoutParams(-1,dp(60)));
+        pageAction(playPage,"Play (Debug Log)",false,()->play(true));
+        pageAction(playPage,"Game setup",false,()->showPage(1));
+        playPage.addView(buildCrashCard(),matchWrap(dp(8)));
+        mLastLaunch=text("",12,R.color.picker_error);
+        playPage.addView(mLastLaunch,matchWrap(dp(6)));
 
-        Button debugPlay = button("Play (Debug Log)", false);
-        debugPlay.setOnClickListener(v -> play(true));
-        LinearLayout.LayoutParams debugParams = new LinearLayout.LayoutParams(dp(260), dp(44));
-        debugParams.topMargin = dp(10);
-        left.addView(debugPlay, debugParams);
-        Button export = button("Save diagnostics ZIP", false);
-        export.setOnClickListener(v -> DiagnosticsExport.save(this, mDataRoot));
-        LinearLayout.LayoutParams exportParams = new LinearLayout.LayoutParams(dp(260), dp(44));
-        exportParams.topMargin = dp(8);
-        left.addView(export, exportParams);
+        LinearLayout files=page("GAME FILES","Manage your disc, Title Update 8 and local episode installation.");
+        files.addView(buildInstallCard(),matchWrap(dp(8)));
+        mRightScroll=pages.get(1);
+        pageAction(files,"Verify installation",false,()->{refreshInstall();toast("Checking installation status");});
+        LinearLayout saves=page("SAVE GAMES","Native Liberty Recompiled save backups. Close gameplay before restoring.");
+        savesStatus=text("",13,R.color.picker_text); saves.addView(savesStatus,matchWrap(dp(8)));
+        pageAction(saves,"Import / restore save ZIP",true,()->chooseSave(false));
+        pageAction(saves,"Export saves to ZIP",false,()->chooseSave(true));
+        pageAction(saves,"Restore previous local backup",false,()->confirmLocalRestore());
+        saves.addView(text("Import replaces the save root only after validation and preserves the old folder as a local backup. Xbox/PC raw saves need format conversion.",12,R.color.picker_muted),matchWrap(dp(8)));
+        LinearLayout episodes=page("EPISODES / DLC","Base game and optional expansions.");
+        episodesStatus=text("",14,R.color.picker_text);episodes.addView(episodesStatus,matchWrap(dp(8)));
+        pageAction(episodes,"Install / repair episodes",true,()->{showPage(1);mExpanded=true;refreshInstall();});
 
-        Button controls = button("Mobile controls", false);
-        controls.setOnClickListener(v -> showMobileControls());
-        LinearLayout.LayoutParams controlsParams = new LinearLayout.LayoutParams(dp(260), dp(44));
-        controlsParams.topMargin = dp(8);
-        left.addView(controls, controlsParams);
+        LinearLayout graphics=page("GRAPHICS & CONTROLS","Tune for steady gameplay. Settings apply on next launch.");
+        pageAction(graphics,"Pixel smooth — 30 FPS",true,()->applyPreset(true));
+        pageAction(graphics,"Compatibility / safe mode",false,()->applyPreset(false));
+        pageAction(graphics,"Advanced performance settings",false,()->showPerformanceTestSettings());
+        pageAction(graphics,"Touch layout and camera",false,()->showMobileControls());
+        LinearLayout overlay=page("OVERLAY","Larger touch targets, camera controls and frame-rate display.");
+        pageAction(overlay,"Touch size, opacity & sensitivity",true,()->showTouchTuning());
+        pageAction(overlay,"Classic / contextual controls",false,()->showMobileControls());
+        android.widget.CheckBox fps=new android.widget.CheckBox(this);
+        fps.setText("Show guest FPS counter");fps.setTextColor(0xFFE4E8E5);
+        fps.setChecked(getSharedPreferences("mobile_controls",MODE_PRIVATE).getBoolean("fps",true));
+        fps.setOnCheckedChangeListener((v,checked)->getSharedPreferences("mobile_controls",MODE_PRIVATE).edit().putBoolean("fps",checked).apply());
+        overlay.addView(fps,matchWrap(dp(6)));
+        overlay.addView(text("For individual button placement use the game's native control editor.",12,R.color.picker_muted),matchWrap(dp(8)));
 
-        Button perfTest = button("Performance test settings", false);
-        perfTest.setOnClickListener(v -> showPerformanceTestSettings());
-        LinearLayout.LayoutParams perfParams = new LinearLayout.LayoutParams(dp(260), dp(44));
-        perfParams.topMargin = dp(10);
-        left.addView(perfTest, perfParams);
-
-        TextView debugNote = text("Save diagnostics ZIP writes directly to Downloads. "
-                + "Debug Play records detailed CPU and GPU timings.", 11, R.color.picker_muted);
-        debugNote.setGravity(Gravity.CENTER);
-        left.addView(debugNote, matchWrap(dp(6)));
-
-        TextView hint = text("A: select   B: back   Start: play", 12, R.color.picker_muted);
-        hint.setGravity(Gravity.CENTER);
-        left.addView(hint, matchWrap(dp(10)));
-
-        left.addView(buildGithubFooter(), matchWrap(dp(16)));
-
-        ScrollView leftScroll = new ScrollView(this);
-        leftScroll.addView(left);
-        // Focusing Play scrolls the column down to it; start at the banner.
-        leftScroll.post(() -> leftScroll.scrollTo(0, 0));
-        root.addView(leftScroll, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.MATCH_PARENT, 1.15f));
-
-        // Right: driver choice.
+        LinearLayout diagnostics=page("DIAGNOSTICS","Export a report or review the most recent launch.");
+        pageAction(diagnostics,"Save diagnostics ZIP",true,()->DiagnosticsExport.save(this,mDataRoot));
+        diagnosticsStatus=text("",11,R.color.picker_muted);
+        diagnostics.addView(diagnosticsStatus,matchWrap(dp(8)));
+        pageAction(diagnostics,"Refresh launch report",false,this::refreshDashboard);
+        android.widget.CheckBox cache=new android.widget.CheckBox(this);
+        cache.setText("Experimental guest cache devices (restart required)");
+        cache.setTextColor(0xFFE4E8E5);
+        cache.setChecked(perfTestPreferences().getBoolean("guest_cache",false));
+        cache.setOnCheckedChangeListener((v,checked)->perfTestPreferences().edit().putBoolean("guest_cache",checked).apply());
+        diagnostics.addView(cache,matchWrap(dp(8)));
+        LinearLayout drivers=page("VULKAN DRIVER","Select a driver before launch. Pixel uses the system PowerVR driver.");
+        // Driver page: retain the working driver controls.
         LinearLayout right = new LinearLayout(this);
         right.setOrientation(LinearLayout.VERTICAL);
         right.setPadding(dp(16), dp(12), dp(16), dp(12));
@@ -333,18 +402,78 @@ public class LauncherActivity extends Activity {
                 + "falls back to the device's own driver.", 12, R.color.picker_muted),
                 matchWrap(dp(10)));
 
-        LinearLayout column = new LinearLayout(this);
-        column.setOrientation(LinearLayout.VERTICAL);
-        column.addView(buildInstallCard());
-        column.addView(right, matchWrap(dp(14)));
-        ScrollView rightScroll = new ScrollView(this);
-        mRightScroll = rightScroll;
-        rightScroll.addView(column);
-        LinearLayout.LayoutParams rightParams = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        rightParams.leftMargin = dp(20);
-        root.addView(rightScroll, rightParams);
+        drivers.addView(right,matchWrap(dp(8)));
+        LinearLayout about=page("ABOUT","Liberty Recompiled for Android");
+        about.addView(text(versionLine(),15,R.color.picker_text),matchWrap(dp(8)));
+        about.addView(text("Independent community project. Bring your own game files.",12,R.color.picker_muted),matchWrap(dp(8)));
+        about.addView(buildGithubFooter(),matchWrap(dp(8)));
+        showPage(0);
         return root;
+    }
+
+    private void applyPreset(boolean smooth) {
+        perfTestPreferences().edit().putBoolean(PERF_PIXEL_BALANCED,smooth)
+            .putBoolean(PERF_SAFE_MODE,!smooth).putBoolean(PERF_THERMAL_GUARD,smooth)
+            .putBoolean(PERF_SHADOWS_OFF,false).putBoolean(PERF_HALF_DRAW_DISTANCE,false)
+            .putBoolean(PERF_GPU_TURBO,false).apply();
+        toast(smooth ? "Pixel smooth preset selected" : "Compatibility preset selected");
+    }
+
+    private void chooseSave(boolean export) {
+        if (Installer.running() || gameProcessRunning()) {toast("Exit the game fully before managing saves.");return;}
+        Intent intent=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(export?"application/zip":"*/*");
+        if(export) intent.putExtra(Intent.EXTRA_TITLE,"Liberty-IV-saves-"+System.currentTimeMillis()+".zip");
+        try {startActivityForResult(intent,export?REQUEST_SAVE_EXPORT:REQUEST_SAVE_IMPORT);}
+        catch(Exception ex){toast("No file picker available.");}
+    }
+
+    private void confirmLocalRestore() {
+        new AlertDialog.Builder(this).setTitle("Restore previous backup?")
+            .setMessage("Current saves will be retained as a separate backup.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Restore",(d,w)->runSaveOperation(null,3)).show();
+    }
+
+    private void runSaveOperation(Uri uri,int mode) {
+        if(mBusy || Installer.running() || gameProcessRunning()){toast("Close gameplay and other operations first.");return;}
+        setBusy(true,"Managing saves...");
+        new Thread(()->{
+            String result;
+            try {
+                if(mode==1){try(OutputStream out=getContentResolver().openOutputStream(uri)){SaveVault.exportSaves(mDataRoot,out);}}
+                else if(mode==2){try(InputStream in=getContentResolver().openInputStream(uri)){SaveVault.importSaves(mDataRoot,in);}}
+                else SaveVault.restorePrevious(mDataRoot);
+                result=mode==1?"Save ZIP exported.":"Saves restored. Previous saves retained.";
+            } catch(Exception ex){result="Save operation failed: "+ex.getMessage();}
+            final String message=result;
+            mMain.post(()->{setBusy(false,null);refreshDashboard();toast(message);});
+        },"SaveVault").start();
+    }
+
+    private void showTouchTuning() {
+        if(gameProcessRunning()){toast("Exit gameplay before changing the layout.");return;}
+        final File ini=new File(mDataRoot,"LibertyRecomp/touch-controls.ini");
+        final String[] prefs=TouchTuning.read(ini);
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(18),dp(8),dp(18),dp(8));
+        android.widget.SeekBar[] sliders=new android.widget.SeekBar[4];
+        String[] names={"Button size","Opacity","Camera speed","Driving camera speed"};
+        int[] indices={0,1,2,4};float[] minimum={0.65f,0.2f,0.1f,0.1f};float[] maximum={1.8f,1f,3f,3f};
+        for(int i=0;i<4;i++){
+            panel.addView(text(names[i],14,R.color.picker_text));
+            android.widget.SeekBar bar=new android.widget.SeekBar(this);
+            bar.setMax(100);bar.setProgress(Math.round((Float.parseFloat(prefs[indices[i]])-minimum[i])*100/(maximum[i]-minimum[i])));
+            sliders[i]=bar;panel.addView(bar);
+        }
+        android.widget.CheckBox mirror=new android.widget.CheckBox(this);mirror.setText("Left handed");mirror.setChecked("1".equals(prefs[6]));panel.addView(mirror);
+        new AlertDialog.Builder(this).setTitle("Touch controls").setView(panel)
+            .setNegativeButton("Cancel",null)
+            .setNeutralButton("Reset layout",(d,w)->{try{TouchTuning.reset(ini);toast("Default large controls restored.");}catch(IOException ex){toast(ex.getMessage());}})
+            .setPositiveButton("Save",(d,w)->{
+                for(int i=0;i<4;i++)prefs[indices[i]]=Float.toString(minimum[i]+(maximum[i]-minimum[i])*sliders[i].getProgress()/100f);
+                prefs[6]=mirror.isChecked()?"1":"0";
+                try{TouchTuning.write(ini,prefs);toast("Controls saved for next launch.");}catch(IOException ex){toast(ex.getMessage());}
+            }).show();
     }
 
     private String versionLine() {
@@ -382,10 +511,10 @@ public class LauncherActivity extends Activity {
                 else update = true;
             }
             if (disc && update) {
-                mStatus.setText("Game files found in install/. Press Install on the right.");
+                mStatus.setText("Game files found. Open Game Files to install.");
             } else {
                 mStatus.setText("Game not installed. Choose the disc image and Title Update 8 "
-                        + "on the right and press Install.");
+                        + "in Game Files and press Install.");
             }
         }
         String result = null;
@@ -597,6 +726,7 @@ public class LauncherActivity extends Activity {
                 preselectFromInstallFolder();
                 updateInstallViews(reason);
                 refreshStatus();
+                refreshDashboard();
             });
         }, "InstallState").start();
     }
@@ -852,7 +982,7 @@ public class LauncherActivity extends Activity {
 
     private String currentDriverMode() {
         String line = readFirstLine(new File(mDataRoot, "driver.txt"));
-        if (line == null) return DriverBridge.TURNIP;
+        if (line == null) return isPixel10() ? DriverBridge.SYSTEM : DriverBridge.TURNIP;
         String lower = line.toLowerCase(Locale.ROOT);
         if (lower.equals(DriverBridge.SYSTEM)) return DriverBridge.SYSTEM;
         if (lower.startsWith(DriverBridge.CUSTOM_PREFIX)) {
@@ -900,6 +1030,16 @@ public class LauncherActivity extends Activity {
     @SuppressWarnings("deprecation")
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_SAVE_IMPORT || requestCode == REQUEST_SAVE_EXPORT) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                Uri uri=data.getData();
+                if(requestCode==REQUEST_SAVE_EXPORT) runSaveOperation(uri,1);
+                else new AlertDialog.Builder(this).setTitle("Import native save backup?")
+                    .setMessage("This replaces the save root after validation. Your current saves will be retained.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Import",(d,w)->runSaveOperation(uri,2)).show();
+            }
+            return;
+        }
         if (requestCode >= REQUEST_SOURCE && requestCode < REQUEST_SOURCE + SOURCE_LABELS.length) {
             if (resultCode == RESULT_OK && data != null) {
                 onSourcePicked(requestCode - REQUEST_SOURCE, data.getData());
@@ -1258,6 +1398,8 @@ public class LauncherActivity extends Activity {
                 setBusy(false, null);
                 Intent intent = new Intent(this, LibertyActivity.class);
                 if (debugLog) intent.putExtra(LibertyActivity.EXTRA_DEBUG_LOG, true);
+                intent.putExtra("guest_cache",perfTestPreferences().getBoolean("guest_cache",false));
+                intent.putExtra("show_fps",getSharedPreferences("mobile_controls",MODE_PRIVATE).getBoolean("fps",true));
                 intent.putExtra(LibertyActivity.EXTRA_TOUCH_LAYOUT,
                         getSharedPreferences("mobile_controls", MODE_PRIVATE).getString("layout", "context"));
                 android.content.SharedPreferences perf = perfTestPreferences();
@@ -1321,6 +1463,9 @@ public class LauncherActivity extends Activity {
                 case KeyEvent.KEYCODE_BUTTON_B:
                     if (Installer.running()) {
                         toast("The game is being installed.");
+                    } else if (currentPage != 0) {
+                        showPage(0);
+                        navButtons.get(0).requestFocus();
                     } else {
                         finish();
                     }

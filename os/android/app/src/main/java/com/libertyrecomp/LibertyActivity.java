@@ -437,6 +437,7 @@ public class LibertyActivity extends SDLActivity {
             // Normal Android audio path with additional headroom for frame hitches.
             setLaunchOption(arguments, "--audio_low_latency", "false");
             setLaunchOption(arguments, "--audio_maxqframes", "48");
+            setLaunchOption(arguments, "--gta4_native_shadow_interval", "2");
             setLaunchOption(arguments, "--gta4_native_max_queued_frames", "2");
             setLaunchOption(arguments, "--gta4_fps_guard", "30");
             setLaunchOption(arguments, "--kernel_android_spin_backoff", "true");
@@ -449,6 +450,13 @@ public class LibertyActivity extends SDLActivity {
         if (mDebugLog) {
             setLaunchOption(arguments, "--gta4_profile_native_detailed_cpu", "true");
             setLaunchOption(arguments, "--gta4_profile_native_detailed_gpu", "true");
+        }
+        if (getIntent() != null) {
+            setLaunchOption(arguments,"--android_guest_cache_devices",
+                    Boolean.toString(getIntent().getBooleanExtra("guest_cache",false)
+                    && !getIntent().getBooleanExtra(EXTRA_SAFE_MODE,false)));
+            if (!getIntent().getBooleanExtra("show_fps",true))
+                setLaunchOption(arguments,"--gta4_android_frame_metrics","false");
         }
         String touchLayout = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_TOUCH_LAYOUT);
         setLaunchOption(arguments, "--gta4_touch_layout", "gamepad".equals(touchLayout) ? "gamepad" : "context");
@@ -464,6 +472,8 @@ public class LibertyActivity extends SDLActivity {
             Log.w(TAG, "Could not record effective settings", e);
         }
         String driver = readFirstLine(new File(dataRoot, "driver.txt"));
+        if (driver == null && Build.MANUFACTURER.equalsIgnoreCase("Google") && Build.MODEL.contains("Pixel 10"))
+            mDriverMode = DriverBridge.SYSTEM;
         mDriverText = driver;
         String lower = driver == null ? "" : driver.toLowerCase(Locale.ROOT);
         if (lower.startsWith(DriverBridge.CUSTOM_PREFIX)) {
