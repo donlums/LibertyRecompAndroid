@@ -26,6 +26,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/touch-tests"
           javac -d "$RUNNER_TEMP/touch-tests" os/android/app/src/main/java/com/libertyrecomp/TouchTuning.java os/android/tests/TouchTuningTest.java
           java -cp "$RUNNER_TEMP/touch-tests" com.libertyrecomp.TouchTuningTest
+      - name: Test Android performance policy
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -Iglue/rexglue-sdk-main/gta4-recomp/src/android os/android/tests/AndroidPerformancePolicyTest.cpp -o "$RUNNER_TEMP/android-performance-test"
+          "$RUNNER_TEMP/android-performance-test"
       - name: Validate game safe-mode registry before expensive compilation
         run: python3 glue/rexglue-sdk-main/gta4-recomp/tools/check_hack_registry.py
       - name: Prepare build packages
@@ -263,7 +267,12 @@ jobs:
           done
           ls -lh "$STAGE"
           sha256sum "$STAGE"/*.so > pixel-shader-diagnostics/apk-native-sha256.txt
-      - name: Stage Android resources and assemble debug-signed APK
+      - name: Stage Android resources and assemble APK
+        env:
+          PIX91_KEYSTORE_BASE64: ${{ secrets.PIX91_KEYSTORE_BASE64 }}
+          PIX91_STORE_PASSWORD: ${{ secrets.PIX91_STORE_PASSWORD }}
+          PIX91_KEY_ALIAS: ${{ secrets.PIX91_KEY_ALIAS }}
+          PIX91_KEY_PASSWORD: ${{ secrets.PIX91_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           RES="$PWD/os/android/app/src/main/assets/Resources"
@@ -274,8 +283,24 @@ jobs:
           java -version
           sdkmanager --install "build-tools;35.0.0" >/dev/null
           printf 'sdk.dir=%s\n' "$ANDROID_HOME" > os/android/local.properties
+          # This workflow already verifies that the driver proxy is system-only.
+          # Retain the Turnip bundle in the repository for other build variants.
+          rm -f os/android/app/src/main/assets/drivers/turnip-r6.zip
+          if [[ -n "${PIX91_KEYSTORE_BASE64}${PIX91_STORE_PASSWORD}${PIX91_KEY_ALIAS}${PIX91_KEY_PASSWORD}" ]]; then
+            if [[ -z "$PIX91_KEYSTORE_BASE64" || -z "$PIX91_STORE_PASSWORD" || -z "$PIX91_KEY_ALIAS" || -z "$PIX91_KEY_PASSWORD" ]]; then
+              echo "Incomplete owner signing configuration"; exit 1
+            fi
+            umask 077
+            export PIX91_KEYSTORE="$RUNNER_TEMP/pix91-signing.keystore"
+            trap 'rm -f "$PIX91_KEYSTORE"' EXIT
+            printf '%s' "$PIX91_KEYSTORE_BASE64" | base64 --decode > "$PIX91_KEYSTORE"
+            unset PIX91_KEYSTORE_BASE64
+            echo "Building with configured owner signing certificate"
+          else
+            echo "::warning::No permanent signing credentials configured; debug certificate used"
+          fi
           cd os/android
-          bash ./gradlew --no-daemon --stacktrace :app:assembleDebug
+          bash ./gradlew --no-daemon :app:assembleDebug
       - name: Verify and export installable APK
         run: |
           set -euo pipefail
@@ -293,13 +318,15 @@ jobs:
                       "libhook_impl.so", "libc11_threads_compat.so"}
           with zipfile.ZipFile(apk) as archive:
               names = set(archive.namelist())
+              if "assets/drivers/turnip-r6.zip" in names:
+                  raise SystemExit("Unused custom driver bundle in system-only APK")
               missing = {"lib/arm64-v8a/" + lib for lib in required} - names
               if missing or "AndroidManifest.xml" not in names or "classes.dex" not in names:
                   raise SystemExit(f"Incomplete APK: {sorted(missing)}")
               print(f"Verified {len(required)} ARM64 native libraries, manifest and DEX.")
           PY
           mkdir -p pixel-apk-artifact
-          cp "$APK" pixel-apk-artifact/LibertyRecomp-PowerVR-experimental.apk
+          cp "$APK" pixel-apk-artifact/LibertyRecomp-PowerVR-v0.5.3.apk
           (cd pixel-apk-artifact && sha256sum *.apk > SHA256SUMS)
       - name: Upload installable Pixel APK
         uses: actions/upload-artifact@v4

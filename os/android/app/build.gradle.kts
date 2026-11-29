@@ -26,8 +26,8 @@ android {
         // 28: ASharedMemory (26) for guest memory and AAudio (27) for audio.
         minSdk        = 29
         targetSdk     = 35
-        versionCode   = 29
-        versionName   = "0.5.2.2"
+        versionCode   = 30
+        versionName   = "0.5.3"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -35,6 +35,18 @@ android {
     }
 
     sourceSets["main"].java.srcDirs("src/main/java", sdlJavaDir)
+
+    // CI can supply the same owner-controlled signing key on every build.
+    // A partial configuration fails instead of silently changing certificates.
+    val pixKey = System.getenv("PIX91_KEYSTORE")
+    if (!pixKey.isNullOrBlank()) {
+        signingConfigs.getByName("debug").apply {
+            storeFile = file(pixKey)
+            storePassword = requireNotNull(System.getenv("PIX91_STORE_PASSWORD"))
+            keyAlias = requireNotNull(System.getenv("PIX91_KEY_ALIAS"))
+            keyPassword = requireNotNull(System.getenv("PIX91_KEY_PASSWORD"))
+        }
+    }
 
     buildTypes {
         debug {

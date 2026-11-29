@@ -38,6 +38,7 @@
 #include <android/log.h>
 
 #include <rex/cvar.h>
+#include "android_performance_policy.h"
 
 REXCVAR_DEFINE_BOOL(android_perf_hint, true, "GTA IV/Performance",
                     "Report each frame's work to Android's performance hint API so the CPU "
@@ -164,9 +165,11 @@ void PowerLoop() {
   auto next_rank = Clock::now();
   auto next_tick = Clock::now() + kPeriod;
   auto next_log = Clock::now() + std::chrono::seconds(10);
+  auto next_thermal = Clock::now();
   float headroom = __builtin_nanf("");
   float gpu_temperature = __builtin_nanf("");
   double guard_saved_scale = 0.0;  // the draw distance the guard lowered; 0 = not lowered
+  double guard_applied_scale = 0.0;
   double reported_sum_ms = 0.0;
   uint32_t reported = 0;
 
@@ -185,7 +188,9 @@ void PowerLoop() {
     if (now >= next_rank) {
       next_rank = now + kRankInterval;
       const std::vector<pid_t> busiest = BusiestThreads(rank_times, 4);
-      if (enabled && busiest != threads) {
+      if (gta4::android_performance::NeedsSession(enabled, session != nullptr,
+                                                  busiest != threads, !busiest.empty()) ||
+          (session && busiest.empty())) {
         if (session) api.close_session(session);
         session = nullptr;
         threads = busiest;
@@ -196,7 +201,12 @@ void PowerLoop() {
           session = api.create_session(manager, ids.data(), ids.size(), target_ns);
         }
       }
-      headroom = thermal ? api.thermal_headroom(thermal, 10) : __builtin_nanf("");  // 10 s ahead
+      // Thermal HAL headroom is rate-limited on some Android versions.
+      // Keep the last result between calls, and use the fallback if unavailable.
+      if (now >= next_thermal) {
+        next_thermal = now + std::chrono::seconds(10);
+        headroom = thermal ? api.thermal_headroom(thermal, 10) : __builtin_nanf("");
+      }
       gpu_temperature = GpuTemperature();
       bool hot = false, cool = false;
       if (headroom == headroom) {
@@ -207,24 +217,28 @@ void PowerLoop() {
         cool = gpu_temperature <= REXCVAR_GET(android_thermal_guard_cool_c);
       }
       {
-        if (REXCVAR_GET(android_thermal_guard) && (hot || cool || guard_saved_scale)) {
-          if (!guard_saved_scale && hot) {
-            guard_saved_scale = REXCVAR_GET(gta4_draw_distance_scale);
-            const double lowered = std::max(0.5, guard_saved_scale * 0.7);
+        const bool guard = REXCVAR_GET(android_thermal_guard);
+        const double current = REXCVAR_GET(gta4_draw_distance_scale);
+        if (guard_saved_scale && !gta4::android_performance::OwnsScale(current, guard_applied_scale)) {
+          // A settings change (or another controller) owns the new value.
+          // Never restore an old value over it.
+          guard_saved_scale = guard_applied_scale = 0.0;
+        }
+        if (guard && hot && !guard_saved_scale) {
+          const double lowered = gta4::android_performance::LowerScale(current);
+          if (lowered < current) {
             rex::cvar::SetFlagByName("gta4_draw_distance_scale", std::to_string(lowered));
+            guard_saved_scale = current;
+            guard_applied_scale = lowered;
             __android_log_print(ANDROID_LOG_WARN, "LibertyRecomp",
                                 "thermal-guard: headroom %.2f gpu %.1fC, draw distance %.2f -> %.2f",
-                                headroom, gpu_temperature, guard_saved_scale, lowered);
-          } else if (guard_saved_scale && cool) {
-            rex::cvar::SetFlagByName("gta4_draw_distance_scale", std::to_string(guard_saved_scale));
-            __android_log_print(ANDROID_LOG_WARN, "LibertyRecomp",
-                                "thermal-guard: headroom %.2f gpu %.1fC, draw distance restored to %.2f",
-                                headroom, gpu_temperature, guard_saved_scale);
-            guard_saved_scale = 0.0;
+                                headroom, gpu_temperature, current, lowered);
           }
-        } else if (guard_saved_scale && !REXCVAR_GET(android_thermal_guard)) {
+        } else if (guard_saved_scale && (cool || !guard)) {
           rex::cvar::SetFlagByName("gta4_draw_distance_scale", std::to_string(guard_saved_scale));
-          guard_saved_scale = 0.0;
+          __android_log_print(ANDROID_LOG_WARN, "LibertyRecomp",
+                              "thermal-guard: draw distance restored to %.2f", guard_saved_scale);
+          guard_saved_scale = guard_applied_scale = 0.0;
         }
       }
     }

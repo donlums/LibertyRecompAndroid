@@ -15,6 +15,7 @@
 #include <chrono>
 #include <android/log.h>
 #include "android_frame_metrics.h"
+#include "android_performance_policy.h"
 
 #include <rex/cvar.h>
 
@@ -49,10 +50,22 @@ extern "C" void sub_82A46D70(PPCContext& ctx, uint8_t* base) {
     static thread_local uint32_t previous = REX_LOAD_U32(out + 4) - pending;
     static thread_local uint32_t peak_pending = 0;
     static thread_local uint64_t polls = 0;
+    static thread_local auto last_completion = start;
+    static thread_local uint32_t last_observed = previous;
+    static thread_local gta4::android_performance::CompletionGaps gaps;
     const uint32_t completed = REX_LOAD_U32(out + 4) - pending;
     if (pending > peak_pending) peak_pending = pending;
     ++polls;
     const auto now = Clock::now();
+    if (completed != last_observed) {
+      const uint32_t observed_delta = completed - last_observed;
+      if (observed_delta < 1000) {
+        gaps.Observe(observed_delta, static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(now-last_completion).count()));
+      }
+      last_observed=completed;
+      last_completion=now;
+    }
     const double elapsed = std::chrono::duration<double>(now - start).count();
     if (elapsed >= 2.0) {
       const uint32_t delta = completed - previous;
@@ -62,12 +75,14 @@ extern "C" void sub_82A46D70(PPCContext& ctx, uint8_t* base) {
         gta4::android_metrics::completed_fps_tenths.store(static_cast<unsigned>(fps * 10.0 + 0.5),
             std::memory_order_relaxed);
         __android_log_print(ANDROID_LOG_WARN, "LibertyRecomp",
-            "frame-cadence: guest-completed=%.1f fps frames=%u elapsed=%.2fs pending-peak=%u polls=%llu",
-            fps, delta, elapsed, peak_pending, static_cast<unsigned long long>(polls));
+            "frame-cadence: guest-completed=%.1f fps frames=%u elapsed=%.2fs pending-peak=%u polls=%llu observed-gaps=%u gap-over50ms=%u gap-over100ms=%u gap-max-ms=%.2f coalesced=%u",
+            fps, delta, elapsed, peak_pending, static_cast<unsigned long long>(polls),
+            gaps.samples, gaps.over50, gaps.over100, double(gaps.maximum_us)/1000.0, gaps.coalesced);
       } else {
         gta4::android_metrics::completed_fps_tenths.store(0, std::memory_order_relaxed);
       }
-      start = now; previous = completed; peak_pending = 0; polls = 0;
+      start = now; previous = completed; peak_pending = 0; polls = 0; gaps = {};
+      if (elapsed >= 15.0 || delta >= 1000) {last_completion=now;last_observed=completed;}
     }
   }
   const uint32_t extra = REXCVAR_GET(gta4_extra_frames_in_flight);
