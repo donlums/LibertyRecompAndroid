@@ -438,26 +438,56 @@ public class LauncherActivity extends Activity {
     }
 
     private void showTouchTuning() {
-        if(gameProcessRunning()){toast("Exit gameplay before changing the layout.");return;}
+        if(gameProcessRunning() || mBusy || Installer.running()){
+            toast("Exit gameplay and other operations before editing controls.");return;
+        }
         final File ini=new File(mDataRoot,"LibertyRecomp/touch-controls.ini");
         final String[] prefs=TouchTuning.read(ini);
-        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(18),dp(8),dp(18),dp(8));
-        android.widget.SeekBar[] sliders=new android.widget.SeekBar[4];
-        String[] names={"Button size","Opacity","Camera speed","Driving camera speed"};
-        int[] indices={0,1,2,4};float[] minimum={0.65f,0.2f,0.1f,0.1f};float[] maximum={1.8f,1f,3f,3f};
-        for(int i=0;i<4;i++){
-            panel.addView(text(names[i],14,R.color.picker_text));
+        LinearLayout panel=new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(18),dp(8),dp(18),dp(8));
+        panel.addView(text("Changes apply on the next launch. Use the in-game touch settings to drag individual controls.",12,R.color.picker_muted));
+        String[] names={"Button size","Opacity","Camera speed","Aim sensitivity","Driving camera speed","Flight camera speed"};
+        float[] minimum={0.65f,0.2f,0.1f,0.05f,0.1f,0.1f};
+        float[] maximum={1.8f,1f,3f,1.5f,3f,3f};
+        android.widget.SeekBar[] sliders=new android.widget.SeekBar[names.length];
+        for(int i=0;i<names.length;i++){
+            final int index=i;
+            TextView label=text(names[i],14,R.color.picker_text);
+            panel.addView(label);
             android.widget.SeekBar bar=new android.widget.SeekBar(this);
-            bar.setMax(100);bar.setProgress(Math.round((Float.parseFloat(prefs[indices[i]])-minimum[i])*100/(maximum[i]-minimum[i])));
+            bar.setMax(100);
+            bar.setProgress(Math.round((Float.parseFloat(prefs[i])-minimum[i])*100/(maximum[i]-minimum[i])));
+            bar.setContentDescription(names[i]);
+            label.setText(names[i]+"  ·  "+String.format(java.util.Locale.UK,"%.2f",Float.parseFloat(prefs[i])));
+            bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
+                public void onProgressChanged(android.widget.SeekBar b,int progress,boolean fromUser){
+                    float value=minimum[index]+(maximum[index]-minimum[index])*progress/100f;
+                    label.setText(names[index]+"  ·  "+String.format(java.util.Locale.UK,"%.2f",value));
+                }
+                public void onStartTrackingTouch(android.widget.SeekBar b){}
+                public void onStopTrackingTouch(android.widget.SeekBar b){}
+            });
             sliders[i]=bar;panel.addView(bar);
         }
-        android.widget.CheckBox mirror=new android.widget.CheckBox(this);mirror.setText("Left handed");mirror.setChecked("1".equals(prefs[6]));panel.addView(mirror);
-        new AlertDialog.Builder(this).setTitle("Touch controls").setView(panel)
+        String[] toggleNames={"Left handed","Floating movement stick","Invert camera Y","Haptic feedback"};
+        android.widget.CheckBox[] toggles=new android.widget.CheckBox[toggleNames.length];
+        for(int i=0;i<toggleNames.length;i++){
+            android.widget.CheckBox box=new android.widget.CheckBox(this);
+            box.setText(toggleNames[i]);box.setChecked("1".equals(prefs[i+6]));
+            toggles[i]=box;panel.addView(box);
+        }
+        ScrollView scroll=new ScrollView(this);scroll.addView(panel);
+        new AlertDialog.Builder(this).setTitle("Touch controls").setView(scroll)
             .setNegativeButton("Cancel",null)
-            .setNeutralButton("Reset layout",(d,w)->{try{TouchTuning.reset(ini);toast("Default large controls restored.");}catch(IOException ex){toast(ex.getMessage());}})
+            .setNeutralButton("Reset layout",(d,w)->{
+                if(gameProcessRunning() || mBusy || Installer.running()){toast("Close gameplay first.");return;}
+                try{TouchTuning.reset(ini);toast("Default large controls restored.");}catch(IOException ex){toast(ex.getMessage());}
+            })
             .setPositiveButton("Save",(d,w)->{
-                for(int i=0;i<4;i++)prefs[indices[i]]=Float.toString(minimum[i]+(maximum[i]-minimum[i])*sliders[i].getProgress()/100f);
-                prefs[6]=mirror.isChecked()?"1":"0";
+                if(gameProcessRunning() || mBusy || Installer.running()){toast("Close gameplay first.");return;}
+                for(int i=0;i<sliders.length;i++)prefs[i]=Float.toString(minimum[i]+(maximum[i]-minimum[i])*sliders[i].getProgress()/100f);
+                for(int i=0;i<toggles.length;i++)prefs[i+6]=toggles[i].isChecked()?"1":"0";
                 try{TouchTuning.write(ini,prefs);toast("Controls saved for next launch.");}catch(IOException ex){toast(ex.getMessage());}
             }).show();
     }

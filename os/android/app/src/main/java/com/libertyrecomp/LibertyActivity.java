@@ -429,8 +429,8 @@ public class LibertyActivity extends SDLActivity {
             // Spread reflection work across frames, retaining explicit Off choices.
             int water = getIntent().getIntExtra(EXTRA_WATER_REFLECTION_INTERVAL, 1);
             int environment = getIntent().getIntExtra(EXTRA_OTHER_REFLECTION_INTERVAL, 1);
-            setLaunchOption(arguments, "--gta4_native_water_reflection_interval", water == 0 ? "0" : "3");
-            setLaunchOption(arguments, "--gta4_native_environment_reflection_interval", environment == 0 ? "0" : "3");
+            setLaunchOption(arguments, "--gta4_native_water_reflection_interval", water == 0 ? "0" : Integer.toString(Math.max(3,water)));
+            setLaunchOption(arguments, "--gta4_native_environment_reflection_interval", environment == 0 ? "0" : Integer.toString(Math.max(3,environment)));
             // Keep sun shadows enabled but reduce their distance and lower
             // street population load. Retain explicit shadow-off settings.
             setLaunchOption(arguments, "--gta4_shadow_distance_scale", "0.75");

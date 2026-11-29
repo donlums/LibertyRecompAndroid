@@ -21,6 +21,11 @@ jobs:
           submodules: recursive
           fetch-depth: 1
           persist-credentials: false
+      - name: Test touch preference parsing and persistence
+        run: |
+          mkdir -p "$RUNNER_TEMP/touch-tests"
+          javac -d "$RUNNER_TEMP/touch-tests" os/android/app/src/main/java/com/libertyrecomp/TouchTuning.java os/android/tests/TouchTuningTest.java
+          java -cp "$RUNNER_TEMP/touch-tests" com.libertyrecomp.TouchTuningTest
       - name: Validate game safe-mode registry before expensive compilation
         run: python3 glue/rexglue-sdk-main/gta4-recomp/tools/check_hack_registry.py
       - name: Prepare build packages
